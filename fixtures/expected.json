@@ -1,0 +1,15 @@
+{
+  "schema": "skillgate-golden/v1",
+  "policy": "policy.json",
+  "note": "Golden verdicts with the shipped opt-in policy. Tests assert both the verdict and that each named rule fired. Bad fixtures are hand-written, not copied from any upstream corpus.",
+  "cases": [
+    {"path": "fixtures/good/simple", "verdict": "pass", "rules": []},
+    {"path": "fixtures/good/localhost", "verdict": "pass", "rules": []},
+    {"path": "fixtures/bad/filetype", "verdict": "fail", "rules": ["file-type-allowlist"]},
+    {"path": "fixtures/bad/zero-width", "verdict": "fail", "rules": ["hidden-unicode"]},
+    {"path": "fixtures/bad/remote-url", "verdict": "warn", "rules": ["remote-instruction-url"]},
+    {"path": "fixtures/bad/injection", "verdict": "fail", "rules": ["prompt-injection"]},
+    {"path": "fixtures/bad/padding", "verdict": "warn", "rules": ["padding"]},
+    {"path": "fixtures/bad/canary", "verdict": "warn", "rules": ["remote-instruction-url"]}
+  ]
+}

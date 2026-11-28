@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skillgate.local/contracts/lockfile.schema.json",
+  "title": "Skillgate lockfile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "skills"],
+  "properties": {
+    "schema": {"const": "skillgate-lock/v1"},
+    "skills": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "repo", "pin", "licence", "tree_hash", "files"],
+        "properties": {
+          "name": {"type": "string"},
+          "repo": {"type": "string"},
+          "pin": {"type": "string", "description": "Exact git commit, or local:<tree hash prefix> for uncommitted folders."},
+          "licence": {"type": "string", "description": "SPDX id or UNKNOWN."},
+          "tree_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "files": {
+            "type": "object",
+            "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "description": "Relative path -> SHA-256 for every bundled file, not just SKILL.md."
+          }
+        }
+      }
+    }
+  }
+}

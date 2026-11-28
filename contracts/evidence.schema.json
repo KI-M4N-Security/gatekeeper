@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skillgate.local/contracts/evidence.schema.json",
+  "title": "Skillgate evidence event v1 (one JSON object per line)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "ts", "run_id", "actor", "event", "target", "decision", "detail", "prev", "hash"],
+  "properties": {
+    "schema": {"const": "skillgate-evidence/v1"},
+    "ts": {"type": "string", "format": "date-time"},
+    "run_id": {"type": "string"},
+    "actor": {"type": "string", "enum": ["gate", "skill", "sandbox", "hook", "ci"]},
+    "event": {"type": "string"},
+    "target": {"type": "string"},
+    "decision": {"type": "string", "enum": ["pass", "ok", "warn", "fail", "blocked", "alert", "resolved", "simulated"]},
+    "detail": {"type": "string", "maxLength": 500, "description": "URL credentials/query values, common key-shaped tokens and absolute paths are redacted before writing. The raw log is still private."},
+    "prev": {"type": "string", "description": "Hash of the previous event, or GENESIS."},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 over the canonical event without this field."}
+  }
+}

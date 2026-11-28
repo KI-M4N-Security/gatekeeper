@@ -1,0 +1,24 @@
+{
+  "schema": "skills-manifest/v1",
+  "note": "Data, not instructions. Pins stay null until a human has reviewed the exact commit.",
+  "policy": {
+    "install_target": "quarantine/ (read-only mount)",
+    "require_human_approval": true,
+    "auto_update": false,
+    "allowed_file_types": [".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".js", ".ts"],
+    "reject": ["*.pyc", "binaries", "archives", "hidden files", "zero-width characters", "remote instruction URLs"],
+    "network": "deny-by-default"
+  },
+  "skills": [
+    {"name": "superpowers", "repo": "https://github.com/obra/superpowers", "tier": "core", "pin": null, "status": "quarantine"},
+    {"name": "mattpocock-skills", "repo": "https://github.com/mattpocock/skills", "tier": "core", "pin": null, "status": "quarantine"},
+    {"name": "taste-skill", "repo": "https://github.com/Leonxlnx/taste-skill", "tier": "core", "pin": null, "status": "quarantine", "install_name": "design-taste-frontend"},
+    {"name": "graphify", "repo": "https://github.com/Graphify-Labs/graphify", "tier": "core", "pin": null, "status": "quarantine", "note": "official PyPI package is graphifyy (two y)"},
+    {"name": "anthropic-skills", "repo": "https://github.com/anthropics/skills", "tier": "core", "pin": null, "status": "quarantine", "note": "check per-skill licence before mirroring"},
+    {"name": "vercel-agent-skills", "repo": "https://github.com/vercel-labs/agent-skills", "tier": "core", "pin": null, "status": "quarantine"},
+    {"name": "trailofbits-skills", "repo": "https://github.com/trailofbits/skills", "tier": "security", "pin": null, "status": "quarantine"},
+    {"name": "unitone-securityskills", "repo": "https://github.com/UnitOneAI/SecuritySkills", "tier": "security", "pin": null, "status": "quarantine"},
+    {"name": "owasp-agentic-skills-top10", "repo": "https://github.com/OWASP/www-project-agentic-skills-top-10", "tier": "security", "pin": null, "status": "reference-only"},
+    {"name": "awesome-agent-skills", "repo": "https://github.com/VoltAgent/awesome-agent-skills", "tier": "discovery", "pin": null, "status": "reference-only"}
+  ]
+}

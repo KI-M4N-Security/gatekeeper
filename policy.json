@@ -1,0 +1,51 @@
+{
+  "schema": "skillgate-policy/v1",
+  "note": "Owner opt-in for v0. The code default is observe for every rule; this file is the deliberate decision to enforce the three first rules. Delete or rename it and the gate cannot break a setup.",
+  "default_mode": "observe",
+  "modes": {
+    "file-type-allowlist": "enforce",
+    "hidden-unicode": "enforce",
+    "prompt-injection": "enforce",
+    "padding": "warn",
+    "remote-instruction-url": "warn",
+    "metadata": "warn",
+    "shell-network-inventory": "observe",
+    "update-drift": "enforce",
+    "canary-trip": "enforce",
+    "egress-attempt": "enforce",
+    "licence": "warn"
+  },
+  "allowed_extensions": [".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".js", ".ts", ".ps1", ".html"],
+  "allow_hidden_root": [".gitignore", ".gitattributes", ".env.example"],
+  "reject_extensions": [".pyc", ".pyo", ".bin", ".exe", ".dll", ".so", ".zip", ".tar", ".gz", ".7z", ".rar", ".jar", ".docx", ".xlsx", ".pptx", ".pdf"],
+  "allow_url_hosts": ["localhost", "127.0.0.1", "::1"],
+  "url_allowlist": [
+    {
+      "skill": "cazador-linkedin",
+      "host": "www.linkedin.com",
+      "reason": "Claude-in-Chrome navigation target for reading posts and profiles; not a fetch-and-run payload",
+      "approved_by": "K-im4n",
+      "approved": "2026-11-28"
+    },
+    {
+      "skill": "descubridor-local",
+      "host": "www.google.com",
+      "reason": "Google Maps is opened in the logged-in Chrome to find local businesses; navigation only",
+      "approved_by": "K-im4n",
+      "approved": "2026-11-28"
+    }
+  ],
+  "max_description_chars": 400,
+  "max_body_chars": 20000,
+  "max_whitespace_run": 80,
+  "max_blank_lines": 20,
+  "max_file_bytes": 100000,
+  "exclude": [
+    ".git", ".git/**", "__pycache__", "**/__pycache__/**",
+    "fixtures/bad", "fixtures/bad/**",
+    "sandbox", "sandbox/**",
+    "quarantine", "quarantine/**",
+    "backups", "backups/**",
+    "evidence.jsonl", "pins.proposed.json", "gate.lock.json", "gate.lock.json.bak"
+  ]
+}
