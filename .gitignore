@@ -1,0 +1,11 @@
+__pycache__/
+evidence.jsonl
+pins.proposed.json
+gate.lock.json
+gate.lock.json.bak
+quarantine/
+backups/
+sandbox/runs/
+public-summary.*
+*.bak
+*.tmp

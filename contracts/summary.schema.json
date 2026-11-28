@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skillgate.local/contracts/summary.schema.json",
+  "title": "Skillgate aggregate summary v1 (public-safe)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "generated", "events", "head_prefix", "by_event", "by_decision", "by_day", "note"],
+  "properties": {
+    "schema": {"const": "skillgate-summary/v1"},
+    "generated": {"type": "string", "format": "date-time"},
+    "events": {"type": "integer", "minimum": 1},
+    "head_prefix": {"type": "string", "description": "First 12 characters of the private log head; safe as a correlation label."},
+    "by_event": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "by_decision": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "by_day": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "note": {"type": "string", "const": "Aggregates only. No file paths, URLs, canary values or raw details."}
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skillgate.local/contracts/finding.schema.json",
+  "title": "Skillgate finding v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "rule", "severity", "mode", "file", "line", "column", "message", "evidence", "fix"],
+  "properties": {
+    "schema": {"const": "skillgate-finding/v1"},
+    "rule": {"type": "string", "minLength": 1},
+    "severity": {"enum": ["high", "medium", "low", "info"]},
+    "mode": {"enum": ["observe", "warn", "enforce"]},
+    "file": {"type": "string", "minLength": 1, "description": "Path relative to the checked target, using forward slashes."},
+    "line": {"type": "integer", "minimum": 1},
+    "column": {"type": "integer", "minimum": 1},
+    "message": {"type": "string", "minLength": 1},
+    "evidence": {"type": "string", "description": "The exact bytes, line or event that caused the finding, truncated for display."},
+    "fix": {"type": "string"}
+  }
+}
