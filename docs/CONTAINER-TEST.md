@@ -20,13 +20,16 @@ powershell -File scripts/container-check.ps1
 
 The script runs, in order:
 
-1. `gate.py selftest` — 21 tests, with the git-dependent staged-selection test
+1. `gate.py selftest` — 26 tests, with the git-dependent staged-selection test
    skipped inside the minimal image (it runs locally where git exists).
 2. `gate.py check .` — same PASS verdict as the terminal.
-3. `gate.py prove fixtures/bad/canary --log /tmp/evidence/evidence.jsonl` —
+3. `gate.py review` — the agent-facing verdict contract.
+4. `gate.py attest` — a synthetic SARIF report normalized through policy.
+5. `gate.py receipt` — aggregate-only Markdown receipt.
+6. `gate.py prove fixtures/bad/canary --log /tmp/evidence/evidence.jsonl` —
    expected `FAIL` and exit code `2`.
-4. `gate.py log verify` — hash chain passes in the container.
-5. `gate.py summary --format markdown` — aggregate-only output.
+7. `gate.py log verify` — hash chain passes in the container.
+8. `gate.py summary --format markdown` — aggregate-only output.
 
 Every run uses `--network none` and mounts this repo as `/gate:ro`. Raw
 evidence lives in a Docker volume, not in the repository.

@@ -36,7 +36,7 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.1.0-rc1"
+VERSION = "0.2.0"
 FINDING_SCHEMA = "skillgate-finding/v1"
 LOCK_SCHEMA = "skillgate-lock/v1"
 EVIDENCE_SCHEMA = "skillgate-evidence/v1"
@@ -133,6 +133,20 @@ def _sha256_file(path: Path) -> str:
 def _line_col(text: str, index: int) -> tuple[int, int]:
     prefix = text[:index]
     return prefix.count("\n") + 1, index - prefix.rfind("\n")
+
+
+def _int_or(value: Any, default: int = 1) -> int:
+    """Parse a scanner-supplied integer without trusting it."""
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _canonical_hash(value: Any) -> str:
+    """Stable hash of a JSON value, used for shareable receipts."""
+    return _sha256_bytes(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=False).encode("utf-8"))
 
 
 def _is_excluded(rel: str, patterns: Iterable[str]) -> bool:
@@ -557,6 +571,9 @@ def check_path(target: Path, policy: dict[str, Any] | None = None,
     }
 
 
+SARIF_TO_SEVERITY = {"error": "high", "warning": "medium", "note": "info", "none": "info"}
+
+
 def _sarif_level(finding_: dict[str, Any]) -> str:
     if finding_["severity"] == "info" or finding_["mode"] == "observe":
         return "note"
@@ -584,6 +601,218 @@ def to_sarif(report: dict[str, Any]) -> dict[str, Any]:
         "runs": [{"tool": {"driver": {"name": "skillgate", "rules": [{"id": r} for r in rule_ids]}},
                   "results": results}],
     }
+
+
+def findings_from_sarif(path: Path, policy: dict[str, Any], source: str = "external",
+                        override: str | None = None) -> dict[str, Any]:
+    """Normalize a SARIF 2.1.0 report into Skillgate findings.
+
+    This lets Skillgate act as the receipt/policy layer for stronger scanners
+    (e.g. NVIDIA SkillSpector) without taking any dependency on them.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("SARIF root must be an object")
+    runs = data.get("runs") or []
+    if not isinstance(runs, list):
+        raise ValueError("SARIF 'runs' must be a list")
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, int, int, str]] = set()
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        results = run.get("results") or []
+        if not isinstance(results, list):
+            continue
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            rule = str(result.get("ruleId") or "external-rule")
+            if source and not rule.startswith(source + "/"):
+                rule = source + "/" + rule
+            level = str(result.get("level") or "warning").lower()
+            severity = SARIF_TO_SEVERITY.get(level, "medium")
+            message = ""
+            msg = result.get("message")
+            if isinstance(msg, dict):
+                message = str(msg.get("text") or msg.get("markdown") or "")
+            elif msg:
+                message = str(msg)
+            loc = {}
+            locations = result.get("locations") or []
+            if isinstance(locations, list) and locations and isinstance(locations[0], dict):
+                phys = locations[0].get("physicalLocation")
+                if isinstance(phys, dict):
+                    artifact = phys.get("artifactLocation")
+                    region = phys.get("region")
+                    if isinstance(artifact, dict) and isinstance(region, dict):
+                        loc = {
+                            "file": str(artifact.get("uri") or "unknown"),
+                            "line": _int_or(region.get("startLine")),
+                            "column": _int_or(region.get("startColumn")),
+                        }
+            file = str(loc.get("file") or "unknown").replace("\\", "/")
+            line = int(loc.get("line") or 1)
+            column = int(loc.get("column") or 1)
+            key = (rule, file, line, column, message)
+            if key in seen:
+                continue
+            seen.add(key)
+            fingerprints = result.get("partialFingerprints")
+            evidence = ""
+            if isinstance(fingerprints, dict):
+                evidence = str(fingerprints.get("primaryLocationLineHash") or "")[:120]
+            mapped = policy.get("modes", {}).get(rule)
+            mode = override or (mapped if mapped in ("observe", "warn", "enforce") else "observe")
+            out.append(finding(rule, severity, file, message or "external scanner finding",
+                               line=line, column=column, evidence=evidence,
+                               fix="Review the source finding and decide: fix, allowlist with reason, or enforce.",
+                               policy=policy, override=mode))
+    blocking = [f for f in out if f["mode"] == "enforce" and f["severity"] != "info"]
+    counts = {"fail": len(blocking), "warn": 0, "observe": 0, "info": 0, "enforce": 0}
+    for item in out:
+        if item["severity"] == "info":
+            counts["info"] += 1
+        else:
+            counts[item["mode"]] = counts.get(item["mode"], 0) + 1
+    verdict = "fail" if blocking else ("warn" if counts["warn"] else "pass")
+    return {
+        "schema": REPORT_SCHEMA,
+        "target": str(path),
+        "source": source,
+        "verdict": verdict,
+        "files_scanned": len({f["file"] for f in out}),
+        "counts": counts,
+        "findings": out,
+        "note": "Normalized external scanner findings. Skillgate applies policy/receipt; the scanner provides signals.",
+    }
+
+
+def build_review(report: dict[str, Any], log: EventLog | None = None) -> dict[str, Any]:
+    """Stable, machine-readable verdict for agents/coworkers."""
+    blocking = [f for f in report.get("findings", [])
+                if f.get("mode") == "enforce" and f.get("severity") != "info"]
+    warnings = [f for f in report.get("findings", [])
+                if f.get("mode") == "warn" and f.get("severity") != "info"]
+    if report.get("verdict") == "fail":
+        action = "Block. Fix the enforced findings, then re-run check/attest."
+    elif report.get("verdict") == "warn":
+        action = "Review warnings. Accept with a dated policy decision or fix, then re-run."
+    else:
+        action = "Safe to proceed under current policy. Keep the receipt."
+    head = None
+    if log and log.path and log.path.exists():
+        ok, value, _ = log.verify()
+        head = value if ok else None
+    return {
+        "schema": "skillgate-review/v1",
+        "target": report.get("target"),
+        "verdict": report.get("verdict"),
+        "safe_next_action": action,
+        "counts": report.get("counts", {}),
+        "blocking": blocking,
+        "warnings": warnings,
+        "evidence_head": head,
+        "note": "The model explains; the gate decides.",
+    }
+
+
+RECEIPT_NOTE = "Aggregates only. No file paths, URLs, canary values or raw details."
+
+
+def _policy_head(policy: dict[str, Any]) -> str:
+    """Hash the decision-relevant policy without publishing its reasons."""
+    decision = {
+        key: policy.get(key)
+        for key in ("schema", "default_mode", "modes", "allowed_extensions",
+                    "reject_extensions", "allow_url_hosts", "max_description_chars",
+                    "max_body_chars", "max_whitespace_run", "max_blank_lines",
+                    "max_file_bytes")
+    }
+    decision["url_allowlist"] = sorted(
+        (str(entry.get("skill")), str(entry.get("host")))
+        for entry in policy.get("url_allowlist", []) if isinstance(entry, dict)
+    )
+    return _canonical_hash(decision)[:16]
+
+
+def _lock_head(name: str) -> dict[str, Any] | None:
+    lock_path = ROOT / "gate.lock.json"
+    if not lock_path.exists() or not name:
+        return None
+    try:
+        lock = load_lock(lock_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    entry = lock.get("skills", {}).get(name)
+    if not isinstance(entry, dict):
+        return None
+    files = entry.get("files", {})
+    files = files if isinstance(files, dict) else {}
+    return {
+        "name": name,
+        "files": len(files),
+        "pin": entry.get("pin"),
+        "head": _canonical_hash(files)[:16],
+    }
+
+
+def build_receipt(report: dict[str, Any], policy: dict[str, Any],
+                  log: EventLog | None = None, label: str | None = None,
+                  lock_name: str | None = None) -> dict[str, Any]:
+    """Shareable receipt: verdict, policy head, lock head, evidence head, counts."""
+    by_rule: dict[str, int] = {}
+    for item in report.get("findings", []):
+        if item.get("severity") == "info":
+            continue
+        by_rule[item["rule"]] = by_rule.get(item["rule"], 0) + 1
+    head = None
+    if log and log.path and log.path.exists():
+        ok, value, _ = log.verify()
+        head = value if ok else None
+    name = lock_name or Path(str(report.get("target") or "")).name
+    return {
+        "schema": "skillgate-receipt/v1",
+        "generated": _now(),
+        "gate": VERSION,
+        "target": label or name,
+        "verdict": report.get("verdict"),
+        "counts": report.get("counts", {}),
+        "by_rule": dict(sorted(by_rule.items())),
+        "policy_head": _policy_head(policy),
+        "lock": _lock_head(name),
+        "evidence_head": head,
+        "note": RECEIPT_NOTE,
+    }
+
+
+def render_receipt(receipt: dict[str, Any]) -> str:
+    counts = receipt.get("counts", {})
+    lines = [
+        "# Skillgate receipt",
+        "",
+        f"- verdict: **{str(receipt.get('verdict', '')).upper()}**",
+        f"- target: `{receipt.get('target')}`",
+        f"- generated: `{receipt.get('generated')}`",
+        f"- gate: `{receipt.get('gate')}`",
+        f"- policy head: `{receipt.get('policy_head')}`",
+        f"- counts: fail={counts.get('fail', 0)} warn={counts.get('warn', 0)} "
+        f"observe={counts.get('observe', 0)} info={counts.get('info', 0)}",
+    ]
+    lock = receipt.get("lock")
+    if isinstance(lock, dict):
+        lines.append(f"- lock: `{lock.get('name')}` files={lock.get('files')} "
+                     f"pin=`{lock.get('pin')}` head=`{lock.get('head')}`")
+    else:
+        lines.append("- lock: none")
+    lines.append(f"- evidence head: `{receipt.get('evidence_head')}`"
+                 if receipt.get("evidence_head") else "- evidence head: none")
+    by_rule = receipt.get("by_rule") or {}
+    if by_rule:
+        lines.append("- findings by rule: " +
+                     ", ".join(f"`{rule}` {count}" for rule, count in by_rule.items()))
+    lines += ["", "> " + RECEIPT_NOTE, ""]
+    return "\n".join(lines)
 
 
 def _display(value: str) -> str:
@@ -1022,7 +1251,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("path")
     check.add_argument("--policy")
     check.add_argument("--mode", choices=["observe", "warn", "enforce"], help="override every rule mode")
-    check.add_argument("--format", choices=["text", "json", "sarif"], default="text")
+    check.add_argument("--format", choices=["text", "json", "sarif", "review"], default="text")
     check.add_argument("--log", help="append evidence events to this JSONL file")
     check.add_argument("--staged", action="store_true", help="check only staged skill files in a git repo")
     check.add_argument("--fail-on-warn", action="store_true")
@@ -1069,6 +1298,33 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("--format", choices=["json", "markdown"], default="json")
     summary.add_argument("--out", help="write the aggregate here instead of stdout")
 
+    review = sub.add_parser("review", help="agent-facing verdict JSON (gate decides, model explains)")
+    review.add_argument("path")
+    review.add_argument("--policy")
+    review.add_argument("--mode", choices=["observe", "warn", "enforce"])
+    review.add_argument("--log")
+    review.add_argument("--fail-on-warn", action="store_true")
+
+    attest = sub.add_parser("attest", help="import a SARIF scanner report and apply Skillgate policy/receipt")
+    attest.add_argument("input", help="path to a SARIF 2.1.0 JSON report")
+    attest.add_argument("--source", default="scanner", help="label for the external scanner (e.g. skillspector)")
+    attest.add_argument("--policy")
+    attest.add_argument("--mode", choices=["observe", "warn", "enforce"])
+    attest.add_argument("--format", choices=["text", "json", "review", "sarif"], default="text")
+    attest.add_argument("--log")
+    attest.add_argument("--fail-on-warn", action="store_true")
+
+    receipt = sub.add_parser("receipt", help="shareable receipt artifact (aggregates only)")
+    receipt.add_argument("path")
+    receipt.add_argument("--policy")
+    receipt.add_argument("--mode", choices=["observe", "warn", "enforce"])
+    receipt.add_argument("--log")
+    receipt.add_argument("--label", help="safe display name to publish; defaults to the target basename")
+    receipt.add_argument("--name", help="lock entry name; defaults to the target basename")
+    receipt.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    receipt.add_argument("--out", help="write the receipt here instead of stdout")
+    receipt.add_argument("--fail-on-warn", action="store_true")
+
     sub.add_parser("selftest", help="run the golden corpus and unit tests")
     return parser
 
@@ -1091,6 +1347,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2, ensure_ascii=False))
         elif args.format == "sarif":
             print(json.dumps(to_sarif(report), indent=2, ensure_ascii=False))
+        elif args.format == "review":
+            print(json.dumps(build_review(report, log), indent=2, ensure_ascii=False))
         else:
             print_text(report)
         if report["verdict"] == "fail":
@@ -1203,6 +1461,73 @@ def main(argv: list[str] | None = None) -> int:
         print(f"verdict: {'PASS' if ok else 'FAIL'}  events={count}  head={head}")
         if not ok:
             print(head)  # reason string on failure
+            return 2
+        return 0
+
+    if args.command == "review":
+        target = Path(args.path).resolve()
+        if not target.exists():
+            print("error: path not found: " + str(target), file=sys.stderr)
+            return 1
+        report = check_path(target, policy, args.mode)
+        log.append("gate", "review", display_target(target), report["verdict"],
+                   f"fail={report['counts'].get('fail', 0)} warn={report['counts'].get('warn', 0)}")
+        print(json.dumps(build_review(report, log), indent=2, ensure_ascii=False))
+        if report["verdict"] == "fail":
+            return 2
+        if args.fail_on_warn and report["verdict"] == "warn":
+            return 2
+        return 0
+
+    if args.command == "attest":
+        source = Path(args.input).resolve()
+        if not source.exists():
+            print("error: path not found: " + str(source), file=sys.stderr)
+            return 1
+        try:
+            report = findings_from_sarif(source, policy, args.source, args.mode)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print("error: could not read SARIF: " + str(exc), file=sys.stderr)
+            return 1
+        log.append("gate", "attest", display_target(source), report["verdict"],
+                   f"source={args.source} fail={report['counts'].get('fail', 0)} warn={report['counts'].get('warn', 0)}")
+        if args.format == "json":
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        elif args.format == "sarif":
+            print(json.dumps(to_sarif(report), indent=2, ensure_ascii=False))
+        elif args.format == "review":
+            print(json.dumps(build_review(report, log), indent=2, ensure_ascii=False))
+        else:
+            print_text(report)
+        if report["verdict"] == "fail":
+            return 2
+        if args.fail_on_warn and report["verdict"] == "warn":
+            return 2
+        return 0
+
+    if args.command == "receipt":
+        target = Path(args.path).resolve()
+        if not target.exists():
+            print("error: path not found: " + str(target), file=sys.stderr)
+            return 1
+        report = check_path(target, policy, args.mode)
+        log.append("gate", "receipt", display_target(target), report["verdict"],
+                   f"fail={report['counts'].get('fail', 0)} warn={report['counts'].get('warn', 0)}")
+        artifact = build_receipt(report, policy, log, args.label, args.name)
+        if args.format == "json":
+            rendered = json.dumps(artifact, indent=2, ensure_ascii=False) + "\n"
+        else:
+            rendered = render_receipt(artifact)
+        if args.out:
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(rendered, encoding="utf-8")
+            print("wrote " + str(out_path))
+        else:
+            print(rendered, end="")
+        if report["verdict"] == "fail":
+            return 2
+        if args.fail_on_warn and report["verdict"] == "warn":
             return 2
         return 0
 

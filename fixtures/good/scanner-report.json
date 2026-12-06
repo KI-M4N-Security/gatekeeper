@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "example-scanner",
+          "informationUri": "https://example.invalid/scanner",
+          "rules": [
+            {"id": "EX1", "shortDescription": {"text": "Synthetic example finding"}}
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "EX1",
+          "level": "warning",
+          "message": {"text": "Synthetic finding used to demonstrate SARIF import. Not a real scan."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "SKILL.md"},
+                "region": {"startLine": 1, "startColumn": 1}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

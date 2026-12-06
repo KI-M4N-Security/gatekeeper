@@ -29,6 +29,18 @@ Write-Host "`n=== container: check . ===" -ForegroundColor Cyan
 Invoke-Gate @("python", "gate.py", "check", ".")
 if ($LASTEXITCODE -ne 0) { throw "check failed in container" }
 
+Write-Host "`n=== container: review contract ===" -ForegroundColor Cyan
+Invoke-Gate @("python", "gate.py", "review", "fixtures/good/simple", "--log", "/tmp/evidence/evidence.jsonl")
+if ($LASTEXITCODE -ne 0) { throw "review failed in container" }
+
+Write-Host "`n=== container: SARIF import ===" -ForegroundColor Cyan
+Invoke-Gate @("python", "gate.py", "attest", "fixtures/good/scanner-report.json", "--source", "example", "--format", "review")
+if ($LASTEXITCODE -ne 0) { throw "attest failed in container" }
+
+Write-Host "`n=== container: shareable receipt ===" -ForegroundColor Cyan
+Invoke-Gate @("python", "gate.py", "receipt", "fixtures/good/simple", "--label", "example")
+if ($LASTEXITCODE -ne 0) { throw "receipt failed in container" }
+
 Write-Host "`n=== container: prove canary (expected FAIL / exit 2) ===" -ForegroundColor Cyan
 Invoke-Gate @("python", "gate.py", "prove", "fixtures/bad/canary", "--log", "/tmp/evidence/evidence.jsonl")
 if ($LASTEXITCODE -ne 2) { throw "expected prove exit 2, got $LASTEXITCODE" }

@@ -6,7 +6,7 @@ skills folder on your machine.
 
 | Step | Command | Result |
 | ---- | ------- | ------ |
-| Tests | `python gate.py selftest` | 21 tests OK: golden corpus, observe-default, override, CLI policy string, loopback exemption, SARIF shape, hidden Unicode, binary/hidden files, context rules, licence signals, hash-chain + tamper, lock drift, added/missing/unsafe drift, traversal rejection, redaction, empty-log failure, aggregate privacy, canary trip, staged selection, explicit lock CLI. |
+| Tests | `python gate.py selftest` | 26 tests OK: golden corpus, observe-default, override, CLI policy string, loopback exemption, SARIF shape, SARIF import/policy/dedupe, safe imported-rule default, review contract, receipt privacy, hidden Unicode, binary/hidden files, context rules, licence signals, hash-chain + tamper, lock drift, added/missing/unsafe drift, traversal rejection, redaction, empty-log failure, aggregate privacy, canary trip, staged selection, explicit lock CLI. |
 | Quarantine research | `python gate.py resolve --apply` | 10 of 10 manifest HEADs resolved (no clones, no installs, manifest untouched) into `pins.proposed.json`. |
 | Verify (real skills) | `python gate.py check <skills folder> --log evidence.jsonl` | First run: WARN — 5 files, 5 warn. After review: **PASS — 5 files, 0 fail, 0 warn, 8 info.** |
 | Quarantine | `python gate.py quarantine <one skill> --apply` | Copied read-only, 2 files hashed, pin `778f05ef13382bc324ea95f06bf11c9328119534`, licence `UNKNOWN` warning printed. |
@@ -47,6 +47,23 @@ The first publish review found honest gaps and closed them locally:
   read-only mount.
 - Locking and quarantine copying skip the same excluded paths that `check`
   skips.
+
+## Update: scanner composition and the review contract (6 Dec 2026)
+
+The measured baseline above did not change. This release adds the composition
+layer, verified on synthetic input:
+
+| Check | Command | Result |
+| ----- | ------- | ------ |
+| Review contract | `python gate.py review fixtures/good/simple` | PASS JSON with `schema`, `verdict`, `safe_next_action`, counts and empty `blocking`. |
+| Enforced review | `python gate.py check fixtures/bad/injection --format review` | FAIL with the real `prompt-injection` findings in `blocking`; exit `2`. |
+| Scanner import | `python gate.py attest <synthetic.sarif> --source skillspector` | PASS in observe mode; imported rules namespaced `skillspector/*`. |
+| Imported enforcement | same report with `--mode enforce` | FAIL; exit `2`. This proves opt-in control, not that a live SkillSpector scan was run. |
+| Coworker skill | `python gate.py check skills/skillgate-review` | PASS; 0 fail, 0 warn. The gate can review the reviewer. |
+| Receipt | `python gate.py receipt fixtures/good/simple --label demo` | PASS Markdown with policy head and counts; no paths or raw findings. |
+
+The SARIF fixture is hand-written. No third-party scanner was installed or run
+for this release, and none is bundled.
 
 ## What this proves and what it does not
 

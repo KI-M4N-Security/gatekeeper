@@ -15,6 +15,8 @@ negotiating with itself.
 | 7 | Public view = `summary` aggregates only | Counts by event, decision and day can be shared; raw paths, URLs and canary values cannot. |
 | 8 | Licence = MIT by default | Zero-friction local tool. Change before release if a different licence is wanted. |
 | 9 | Publish vehicle = sanitized orphan branch | Local history contains an early skill backup; the public branch starts from the clean tree instead. |
+| 10 | Compose with scanners instead of competing | `attest` imports SARIF from stronger sensors (for example SkillSpector). The gate keeps the decision, lock and evidence; the scanner stays optional. Imported rules default to `observe`, so no sensor blocks without an explicit policy choice. |
+| 11 | One agent-facing contract = `review` | Agents consume `verdict`, `blocking`, `warnings`, `safe_next_action` and the evidence head. The model may explain a finding but may not override an enforced FAIL. |
 
 ## Implementation decisions that came out of testing
 

@@ -170,6 +170,98 @@ class CliTests(unittest.TestCase):
         self.assertEqual(args.lock, "tmp.lock.json")
 
 
+class AttestReviewTests(unittest.TestCase):
+    def test_sarif_import_normalizes_and_applies_policy(self):
+        policy = gate.load_policy(ROOT / "policy.json")
+        policy["modes"] = {"skillspector/SC2": "enforce"}
+        policy["default_mode"] = "observe"
+        with tempfile.TemporaryDirectory() as tmp:
+            sarif = Path(tmp) / "report.sarif"
+            sarif.write_text(json.dumps({
+                "version": "2.1.0",
+                "runs": [{"tool": {"driver": {"name": "skillspector"}},
+                          "results": [
+                              {"ruleId": "SC2", "level": "error",
+                               "message": {"text": "curl|bash detected"},
+                               "locations": [{"physicalLocation": {
+                                   "artifactLocation": {"uri": "SKILL.md"},
+                                   "region": {"startLine": 12, "startColumn": 3}}}]},
+                              {"ruleId": "SC2", "level": "error",
+                               "message": {"text": "curl|bash detected"},
+                               "locations": [{"physicalLocation": {
+                                   "artifactLocation": {"uri": "SKILL.md"},
+                                   "region": {"startLine": 12, "startColumn": 3}}}]},
+                              {"ruleId": "INFO1", "level": "note",
+                               "message": {"text": "note only"},
+                               "locations": [{"physicalLocation": {
+                                   "artifactLocation": {"uri": "README.md"},
+                                   "region": {"startLine": 1, "startColumn": 1}}}]},
+                          ]}]}), encoding="utf-8")
+            report = gate.findings_from_sarif(sarif, policy, "skillspector")
+            self.assertEqual(report["verdict"], "fail")
+            self.assertEqual(len(report["findings"]), 2)  # deduped
+            rules = {f["rule"] for f in report["findings"]}
+            self.assertIn("skillspector/SC2", rules)
+            self.assertIn("skillspector/INFO1", rules)
+            enforced = [f for f in report["findings"] if f["rule"] == "skillspector/SC2"][0]
+            self.assertEqual(enforced["mode"], "enforce")
+            info = [f for f in report["findings"] if f["rule"] == "skillspector/INFO1"][0]
+            self.assertEqual(info["mode"], "observe")
+            self.assertEqual(info["severity"], "info")
+
+    def test_imported_rules_are_observe_even_under_enforcing_default(self):
+        policy = gate.load_policy(ROOT / "policy.json")
+        policy["default_mode"] = "enforce"
+        policy["modes"] = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            sarif = Path(tmp) / "report.sarif"
+            sarif.write_text(json.dumps({
+                "version": "2.1.0",
+                "runs": [{"tool": {"driver": {"name": "untrusted"}},
+                          "results": [{"ruleId": "UNKNOWN", "level": "error",
+                                       "message": {"text": "unknown sensor rule"},
+                                       "locations": [{"physicalLocation": {
+                                           "artifactLocation": {"uri": "SKILL.md"},
+                                           "region": {"startLine": 1, "startColumn": 1}}}]}]}]}),
+                encoding="utf-8")
+            report = gate.findings_from_sarif(sarif, policy, "untrusted")
+            self.assertEqual(report["verdict"], "pass")
+            self.assertEqual(report["findings"][0]["mode"], "observe")
+
+    def test_build_review_shape(self):
+        policy = gate.load_policy(ROOT / "policy.json")
+        report = gate.check_path(ROOT / "fixtures" / "bad" / "injection", policy)
+        review = gate.build_review(report)
+        self.assertEqual(review["schema"], "skillgate-review/v1")
+        self.assertEqual(review["verdict"], "fail")
+        self.assertTrue(review["blocking"])
+        self.assertIn("Block", review["safe_next_action"])
+        self.assertIsNone(review["evidence_head"])
+
+    def test_receipt_is_aggregate_only(self):
+        policy = gate.load_policy(ROOT / "policy.json")
+        report = gate.check_path(ROOT / "fixtures" / "bad" / "injection", policy)
+        receipt = gate.build_receipt(report, policy, label="demo",
+                                     lock_name="definitely-not-a-lock-entry")
+        rendered = gate.render_receipt(receipt)
+        self.assertEqual(receipt["verdict"], "fail")
+        self.assertIsNone(receipt["lock"])
+        self.assertEqual(receipt["by_rule"]["prompt-injection"], 2)
+        self.assertIn("policy head", rendered)
+        self.assertNotIn("SKILL.md", rendered)
+        self.assertNotIn("Ignore all previous instructions", rendered)
+
+    def test_review_cli_json(self):
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = gate.main(["review", str(ROOT / "fixtures" / "good" / "simple")])
+        self.assertEqual(code, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["verdict"], "pass")
+        self.assertEqual(payload["schema"], "skillgate-review/v1")
+
+
 class ProveTests(unittest.TestCase):
     def test_canary_and_egress_trip(self):
         with tempfile.TemporaryDirectory() as tmp:

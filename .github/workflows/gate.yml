@@ -22,6 +22,12 @@ jobs:
         run: python gate.py selftest
       - name: Check repository with the same rules as a local terminal
         run: python gate.py check . --log evidence.jsonl
+      - name: Review contract (agent-facing verdict)
+        run: python gate.py review fixtures/good/simple --log evidence.jsonl
+      - name: Import a synthetic SARIF report through the gate
+        run: python gate.py attest fixtures/good/scanner-report.json --source example --format review
+      - name: Emit a shareable receipt
+        run: python gate.py receipt fixtures/good/simple --label example
       - name: Verify the evidence chain
         run: python gate.py log verify --log evidence.jsonl
       - name: Export aggregate-only view

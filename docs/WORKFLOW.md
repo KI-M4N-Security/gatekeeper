@@ -1,8 +1,8 @@
-# Workflow: untrusted to trusted, in four commands
+# Workflow: untrusted to trusted, in five commands
 
 This is the runnable version of the ladder in `skills-are-the-new-npm.html`.
 Every step is a command in `gate.py`. The model has no vote: the same commands
-run in a terminal, a git pre-commit hook and CI.
+run in a terminal, a git pre-commit hook, CI and a coworker skill.
 
 Target for the first real test: the local skills already installed in your
 environment (the recorded run used a `feeder/.claude/skills` folder and the
@@ -15,10 +15,13 @@ Run from this folder:
 python gate.py selftest
 python gate.py resolve --apply                       # 1. Quarantine (research only)
 python gate.py check "<skills folder>" --log evidence.jsonl   # 2. Verify
+python gate.py review "<skills folder>" --log evidence.jsonl  # 2b. Agent-facing verdict
+python gate.py attest "<scan.sarif>" --source skillspector --format review  # optional sensor
 python gate.py quarantine "<one skill folder>" --apply --log evidence.jsonl
 python gate.py verify "<one skill folder>" --name "<skill name>" --log evidence.jsonl
 python gate.py prove fixtures/bad/canary --log evidence.jsonl  # 3. Prove (dry run)
 python gate.py log verify --log evidence.jsonl
+python gate.py receipt "<skills folder>" --label my-skills      # shareable, aggregates only
 python gate.py summary --log evidence.jsonl --format markdown  # shareable aggregates only
 ```
 
@@ -50,6 +53,26 @@ rule, so a fresh setup cannot break.
 
 Exit codes: `0` = pass or observe-only, `1` = usage/IO error, `2` = enforced
 finding, drift, or `--fail-on-warn` with warnings. CI uses exit code only.
+
+`review` is the same check with a stable, agent-facing contract. It emits
+`verdict`, `blocking`, `warnings`, `safe_next_action` and the evidence head.
+The model explains; the gate decides. An agent may not override an enforced
+FAIL, and must return the blocking items and the smallest safe next action.
+
+## Step 2b - Compose with a scanner (attest)
+
+Skillgate does not try to out-scan dedicated scanners. If one already produced
+a SARIF report, import it instead of re-litigating it:
+
+```powershell
+python gate.py attest skillspector.sarif --source skillspector --format review
+```
+
+Rules are namespaced `<source>/<ruleId>` (for example `skillspector/E2`).
+Unknown imported rules default to `observe`, so the gate never blocks on a
+sensor you have not chosen to trust. Map the ones you accept to `warn` or
+`enforce` in `policy.json`; the receipt records which source produced each
+signal. The scanner is optional and never a runtime dependency of the gate.
 
 Licence signal (F13): an unknown, CC BY-SA or source-available licence is
 reported as a warning and never silently mirrored.
@@ -92,6 +115,19 @@ handed to `prove`.
 A passing verify plus the evidence log head is the material a signed promote
 would use. Signing and a vetted repo are deliberately **not** in v0.
 
+## Step 5 - Share the receipt
+
+```powershell
+python gate.py receipt "<skills folder>" --label my-skills --format markdown
+python gate.py receipt "<skills folder>" --label my-skills --format json --out receipt.json
+```
+
+The receipt carries the verdict, counts, findings by rule, a policy head, a lock
+head and the evidence head. Heads are short hashes, so two receipts can be
+compared without publishing skill contents, paths or URLs. Use `--label` to
+choose the name that leaves the machine. If the verdict is `fail`, the receipt
+still prints and the exit code is `2`.
+
 ## Evidence log
 
 `evidence.jsonl` is one JSON object per line with `prev` and `hash`. Each hash
@@ -103,9 +139,19 @@ key-shaped tokens and absolute paths on a best-effort basis; the raw log is
 still private. `gate.py summary` is the public-facing view: counts by event,
 decision and day only — never file paths, URLs, canary values or raw details.
 
+## Coworker skill
+
+`skills/skillgate-review/SKILL.md` teaches an agent to run the gate before it
+proposes, installs or updates a skill. It is a wrapper, not new logic: it runs
+`review`, imports a scanner report with `attest` when one exists, reports the
+blocking reasons and never overrides an enforced FAIL. It passes Skillgate's
+own rules, so the gate can review the reviewer. See `docs/COWORKER.md` for the
+full integration pattern.
+
 ## What is deliberately not here
 
-No dashboard, no scanners, no harness-specific hooks, no real sandbox, no
-external alerting, no auto-update, no install from a live URL. Those are later
-phases. What is here is testable today, offline after the one `ls-remote` call,
-and safe to run against your existing skills in observe/warn mode.
+No bundled scanner, no dashboard, no harness-specific hooks, no real sandbox,
+no external alerting, no auto-update, no install from a live URL. External
+scanners are optional sensors imported through `attest`, not dependencies.
+What is here is testable today, offline after the one `ls-remote` call, and
+safe to run against your existing skills in observe/warn mode.
